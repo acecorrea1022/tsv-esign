@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>TSV E-Sign</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#1b1f1c;--mute:#5f6b62;--line:#b9c2bb;--green:#b7e1a1;--deep:#2e7d32;--paper:#fff;--bg:#e9ede9;--mine:#fff8d6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,Arial,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:20px 14px 48px}
+.card{background:#fff;border-radius:14px;padding:20px;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:18px}
+.card h2{margin:0 0 4px;font-size:22px;line-height:1.2}
+.card p{margin:0 0 12px;color:var(--mute)}
+.note{background:#fff;border-left:4px solid var(--deep);padding:12px 16px;border-radius:8px;margin-bottom:18px}
+.warn{border-left-color:#c62828}
+.duty{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid #eee;cursor:pointer}
+.duty input{width:22px;height:22px;margin-top:2px;accent-color:var(--deep);flex:none}
+.duty b{display:block}.duty span{color:var(--mute);font-size:14px}
+.padbox{position:relative;margin-top:14px;border:2px dashed var(--line);border-radius:10px;background:#fcfdfc;height:180px}
+.padbox canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.padbox .hint{position:absolute;left:16px;bottom:12px;color:#9aa59d;font-size:14px;pointer-events:none}
+.padbox .line{position:absolute;left:16px;right:16px;bottom:38px;border-bottom:1px solid #d5dbd6;pointer-events:none}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+button{font:600 16px Inter,Arial,sans-serif;min-height:46px;padding:0 20px;border-radius:10px;border:0;cursor:pointer}
+button:focus-visible{outline:3px solid #7cb342;outline-offset:2px}
+.primary{background:var(--deep);color:#fff;flex:1}
+.primary:disabled{background:#a5b8a6;cursor:not-allowed}
+.ghost{background:#eef2ee;color:var(--ink)}
+.msg{margin-top:10px;font-size:15px;min-height:1.5em}
+.msg.err{color:#c62828}
+.paper{background:var(--paper);padding:28px 22px 30px;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+.head{text-align:center;font-weight:700;font-size:13px;line-height:1.5;margin-bottom:16px}
+.head .u{text-decoration:underline}
+.head mark{background:#f5f500;padding:0 3px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:620px;font-size:12px}
+th{background:var(--green);font-weight:700;border:1px solid #888;padding:4px 6px;text-align:center}
+td{border:1px solid #888;padding:4px 6px;text-align:center;vertical-align:middle;height:44px}
+tr.grp td{background:#e3e3e3}
+tr.mine td{background:var(--mine)}
+td.sig{width:150px}
+td.sig img{max-width:140px;max-height:42px;display:block;margin:0 auto}
+.pill{display:inline-block;padding:3px 12px;border-radius:999px;background:#e8ebe8;color:#7b857d;font-size:11px}
+.pill.go{background:#dbe9ff;color:#1a4fa0;border:1px solid #1a4fa0;font-weight:600;cursor:pointer}
+.ack{font-size:11px;color:var(--deep);font-weight:600}
+.signers{display:flex;gap:60px;flex-wrap:wrap;margin-top:30px;font-size:12px;font-weight:700}
+.signers div span{display:block}
+.loading{text-align:center;padding:60px 0;color:var(--mute)}
+.done{display:flex;gap:12px;align-items:center}
+.tick{width:36px;height:36px;border-radius:50%;background:var(--deep);color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+@media(max-width:600px){.paper{padding:18px 10px}.card{padding:16px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="top"></div>
+  <div class="paper">
+    <div class="head" id="head"></div>
+    <div class="scroll"><table>
+      <thead><tr><th>DAY</th><th>DATE</th><th>TIME</th><th>DUTY</th><th>NAME</th><th>ACKNOWLEDGEMENT</th><th>SIGNATURE</th></tr></thead>
+      <tbody id="body"><tr><td colspan="7" class="loading">Loading the schedule…</td></tr></tbody>
+    </table></div>
+    <div class="signers" id="signers"></div>
+  </div>
+</div>
+<script>
+{
+var API = 'https://script.google.com/macros/s/AKfycbycSGu8INifRcggDUgABoum8Khg77wKEAdBeX2CaS-w_mDOfv6NKZrX25bN-zn_hQw0/exec';
+var KEY = new URLSearchParams(location.search).get('k') || '';
+function api(body) {
+  return fetch(API, { method: 'POST', redirect: 'follow', credentials: 'omit',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+    .then(function (r) { if (!r.ok) throw new Error('The server did not answer. Please try again.'); return r.json(); })
+    .then(function (j) { if (j.error) throw new Error(j.error); return j.data; });
+}
+function fail(msg) {
+  $('top').innerHTML = '<div class="note warn">' + esc(msg) + '</div>';
+  $('body').innerHTML = '<tr><td colspan="7" class="loading">Nothing to show.</td></tr>';
+}
+var D = null, ink = false, busy = false;
+var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+var $ = function (id) { return document.getElementById(id); };
+
+function load() {
+  if (!KEY) { fail('Please open the personal signing link that was sent to you.'); return; }
+  api({ action: 'load', k: KEY }).then(render).catch(function (e) {
+    fail((e && e.message) || 'Could not load the schedule. Please refresh the page.');
+  });
+}
+
+function render(d) {
+  D = d;
+  var h = d.head.map(function (l, i) { return '<div' + (i === d.head.length - 1 ? ' class="u"' : '') + '>' + esc(l) + '</div>'; }).join('');
+  if (d.title) h += '<div><mark>' + esc(d.title) + '</mark></div>';
+  $('head').innerHTML = h;
+  $('signers').innerHTML = d.signers.map(function (s) { return '<div><span>' + esc(s[0]) + '</span><span>' + esc(s[1]) + '</span></div>'; }).join('');
+
+  var prev = '', band = false;
+  $('body').innerHTML = d.rows.map(function (r) {
+    var k = r.day + '|' + r.date + '|' + r.time + '|' + r.service, first = k !== prev;
+    if (first) band = !band; prev = k;
+    var cls = (r.mine ? 'mine' : band ? 'grp' : '');
+    var ack = r.signedOn ? '<span class="ack">Signed ' + esc(r.signedOn) + '</span>'
+            : r.mine ? '<span class="pill go" data-go="1">Sign</span>' : '<span class="pill">Pending</span>';
+    var sig = r.sig ? '<img alt="Signature of ' + esc(r.name) + '" src="' + esc(r.sig) + '">' : '';
+    return '<tr class="' + cls + '">' +
+      '<td>' + (first ? esc(r.day.toUpperCase()) + '<br>(' + esc(r.service) + ')' : '') + '</td>' +
+      '<td>' + (first ? esc(r.date) : '') + '</td><td>' + (first ? esc(r.time) : '') + '</td>' +
+      '<td>' + esc(r.duty) + '</td><td>' + esc(r.name) + '</td><td>' + ack + '</td><td class="sig">' + sig + '</td></tr>';
+  }).join('') || '<tr><td colspan="7" class="loading">No duties on the schedule yet.</td></tr>';
+
+  renderTop();
+}
+
+function renderTop() {
+  var t = $('top');
+  if (D.badKey) { t.innerHTML = '<div class="note warn">This signing link is not valid any more. Please ask for a new link. You can still view the schedule below.</div>'; return; }
+  if (!D.me) { t.innerHTML = '<div class="note">View only. To sign, open the personal link that was sent to you.</div>'; return; }
+  var mine = D.rows.filter(function (r) { return r.mine; });
+  var todo = mine.filter(function (r) { return !r.signedOn; });
+  if (!todo.length) {
+    t.innerHTML = '<div class="card done"><div class="tick">✓</div><div><h2>Thank you, ' + esc(D.me) + '</h2><p style="margin:0">All ' + mine.length +
+      ' of your duties are signed. Your signature is shown in the sheet below.</p></div></div>';
+    return;
+  }
+  t.innerHTML = '<div class="card" id="signcard"><h2>Hello ' + esc(D.me) + '</h2>' +
+    '<p>Tick the duties you acknowledge, sign in the box with your finger or mouse, then press Sign.</p>' +
+    todo.map(function (r) {
+      return '<label class="duty"><input type="checkbox" checked value="' + r.id + '"><div><b>' + esc(r.duty) + ', ' + esc(r.day) + ' ' + esc(r.date) + ' at ' + esc(r.time) +
+        '</b><span>' + esc(r.service) + '</span></div></label>';
+    }).join('') +
+    '<div class="padbox"><canvas id="pad"></canvas><div class="line"></div><div class="hint" id="hint">Sign here</div></div>' +
+    '<div class="actions"><button class="ghost" id="clear" type="button">Clear</button><button class="primary" id="go" type="button" disabled>Sign</button></div>' +
+    '<div class="msg" id="msg"></div></div>';
+  setupPad();
+  t.querySelectorAll('input[type=checkbox]').forEach(function (c) { c.addEventListener('change', refreshBtn); });
+  $('clear').addEventListener('click', clearPad);
+  $('go').addEventListener('click', submit);
+  refreshBtn();
+}
+
+function picked() { return Array.prototype.map.call(document.querySelectorAll('#signcard input:checked'), function (c) { return Number(c.value); }); }
+function refreshBtn() {
+  var n = picked().length, b = $('go'); if (!b) return;
+  b.disabled = busy || !ink || !n;
+  b.textContent = busy ? 'Saving…' : 'Sign ' + n + ' dut' + (n === 1 ? 'y' : 'ies');
+}
+
+var cv, cx, drawing = false, last = null;
+function setupPad() {
+  cv = $('pad'); cx = cv.getContext('2d'); ink = false;
+  var size = function () {
+    var r = window.devicePixelRatio || 1;
+    cv.width = cv.clientWidth * r; cv.height = cv.clientHeight * r;
+    cx.setTransform(r, 0, 0, r, 0, 0); cx.lineCap = 'round'; cx.lineJoin = 'round'; cx.strokeStyle = '#111'; cx.lineWidth = 2.6;
+    ink = false; $('hint').style.display = ''; refreshBtn();
+  };
+  size();
+  var ro = new ResizeObserver(function () { if (!ink) size(); }); ro.observe(cv);
+  var pt = function (e) { var b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  cv.addEventListener('pointerdown', function (e) { drawing = true; last = pt(e); cv.setPointerCapture(e.pointerId); cx.beginPath(); cx.arc(last.x, last.y, 1.2, 0, 7); cx.fillStyle = '#111'; cx.fill(); });
+  cv.addEventListener('pointermove', function (e) {
+    if (!drawing) return; var p = pt(e);
+    cx.beginPath(); cx.moveTo(last.x, last.y); cx.lineTo(p.x, p.y); cx.stroke(); last = p;
+    if (!ink) { ink = true; $('hint').style.display = 'none'; refreshBtn(); }
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { cv.addEventListener(n, function () { drawing = false; }); });
+}
+function clearPad() { cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height); cx.restore(); ink = false; $('hint').style.display = ''; refreshBtn(); }
+
+function exportSig() {
+  var out = document.createElement('canvas'); out.width = 450; out.height = Math.round(450 * cv.height / cv.width);
+  out.getContext('2d').drawImage(cv, 0, 0, out.width, out.height);
+  return out.toDataURL('image/png');
+}
+
+function submit() {
+  var ids = picked(); if (!ink || !ids.length || busy) return;
+  busy = true; refreshBtn(); $('msg').className = 'msg'; $('msg').textContent = '';
+  api({ action: 'sign', k: KEY, sig: exportSig(), rows: ids })
+    .then(function (d) { busy = false; render(d); window.scrollTo({ top: 0, behavior: 'smooth' }); })
+    .catch(function (e) { busy = false; refreshBtn(); $('msg').className = 'msg err'; $('msg').textContent = (e && e.message) || 'Could not save. Please try again.'; });
+}
+
+document.addEventListener('click', function (e) {
+  if (e.target.closest && e.target.closest('[data-go]') && $('signcard')) $('signcard').scrollIntoView({ behavior: 'smooth' });
+});
+load();
+}
+</script>
+</body>
+</html>
